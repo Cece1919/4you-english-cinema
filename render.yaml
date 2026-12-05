@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: 4you-english-cinema
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 20

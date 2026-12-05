@@ -1,0 +1,136 @@
+@import "tailwindcss";
+
+:root {
+  /* Lighter Blush Pink + Deeper Sage Green + High-Contrast Dark Ink */
+  --bg-canvas: #ecdfe2;       /* Lighter outer dusty blush */
+  --bg-sage: #9aa79c;         /* Deeper muted sage green */
+  --bg-sage-soft: #a8b4aa;    /* Soft sage green */
+  --bg-blush: #f4e7e9;        /* Lighter pastel blush pink sheet */
+  --bg-blush-deep: #ead6da;   /* Soft blush accent */
+  --bg-pill: #f5f4f4;         /* Crisp matte pearl off-white pills */
+  --bg-pill-hover: #ffffff;
+  --text-primary: #111111;    /* Deep crisp charcoal-black for easy reading */
+  --text-secondary: #262324;  /* Dark slate-charcoal for body & descriptions */
+  --text-muted: #3d383a;      /* Readable dark taupe for metadata */
+  --accent-rose: #9e3d54;     /* Deeper dusty berry-rose for clear readability */
+  --accent-rose-soft: rgba(158, 61, 84, 0.14);
+  --accent-ink: #141314;
+  --border-subtle: rgba(17, 17, 17, 0.12);
+  --border-strong: rgba(17, 17, 17, 0.22);
+  --shadow-soft: 0 18px 42px rgba(48, 42, 44, 0.14);
+  --shadow-pill: 0 5px 15px rgba(48, 42, 44, 0.1);
+}
+
+.dark {
+  --bg-canvas: #1c1a1c;
+  --bg-sage: #2b332d;
+  --bg-sage-soft: #343d36;
+  --bg-blush: #2a2326;
+  --bg-blush-deep: #372d31;
+  --bg-pill: #3c3639;
+  --bg-pill-hover: #494246;
+  --text-primary: #faf5f6;
+  --text-secondary: #dfd4d7;
+  --text-muted: #bfb2b6;
+  --accent-rose: #f0a8b8;
+  --accent-rose-soft: rgba(240, 168, 184, 0.18);
+  --accent-ink: #faf5f6;
+  --border-subtle: rgba(250, 245, 246, 0.1);
+  --border-strong: rgba(250, 245, 246, 0.2);
+  --shadow-soft: 0 20px 44px rgba(0, 0, 0, 0.35);
+  --shadow-pill: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Handwritten-inspired airy display font matching "New arrivals" / "With new sounds" */
+.font-display-soft {
+  font-family: 'Mali', 'Be Vietnam Pro', sans-serif;
+  letter-spacing: -0.01em;
+}
+
+/* Typewriter / editorial mono matching Screen 3 "Airpods Pro" & description copy */
+.font-editorial-mono {
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 500;
+}
+
+.font-mono-num {
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.soft-sheet {
+  background-color: var(--bg-blush);
+  box-shadow: var(--shadow-soft);
+}
+
+.soft-sage-card {
+  background-color: var(--bg-sage);
+  color: var(--text-primary);
+  box-shadow: 0 8px 22px rgba(45, 52, 46, 0.12);
+}
+
+.soft-pill {
+  background-color: var(--bg-pill);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-pill);
+}
+
+.soft-pill:hover {
+  background-color: var(--bg-pill-hover);
+}
+
+/* Circular ripple play button inspired by Screen 1 */
+.ripple-play {
+  position: relative;
+}
+.ripple-play::before,
+.ripple-play::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+.ripple-play::after {
+  inset: -14px;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+/* 3D Flashcard flip */
+.perspective-1000 {
+  perspective: 1000px;
+}
+.transform-style-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(38, 35, 36, 0.3);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(38, 35, 36, 0.5);
+}

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9aa79c"/>
+      <stop offset="100%" stop-color="#87968a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="44" y="128" width="424" height="340" rx="84" fill="#f4e7e9"/>
+  <circle cx="256" cy="112" r="56" fill="#f5f4f4"/>
+  <polygon points="244,92 278,112 244,132" fill="#9e3d54"/>
+  <text x="256" y="315" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="136" fill="#141314">4Y</text>
+  <text x="256" y="388" text-anchor="middle" font-family="monospace" font-weight="700" font-size="38" letter-spacing="6" fill="#9e3d54">CINEMA</text>
+</svg>
