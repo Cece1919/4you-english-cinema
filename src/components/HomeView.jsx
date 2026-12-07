@@ -535,13 +535,15 @@ export default function HomeView({
                 />
               </div>
               <div>
-                <label className="text-xs font-editorial-mono opacity-75 block mb-1">Nội dung phụ đề (.SRT hoặc mỗi câu 1 dòng)</label>
+                <label className="text-xs font-editorial-mono opacity-80 block mb-1">
+                  Dán bản chép lời YouTube (Show transcript), file .SRT, hoặc mỗi câu 1 dòng
+                </label>
                 <textarea
                   required
-                  rows={5}
+                  rows={6}
                   value={manualSrt}
                   onChange={(e) => setManualSrt(e.target.value)}
-                  placeholder={`1\n00:00:01,000 --> 00:00:04,000\nHello everyone, welcome back!`}
+                  placeholder={`Mẹo nhanh: Mở video trên YouTube → bấm "Hiện bản chép lời (Show transcript)" → Copy & Dán thẳng vào đây!\n\nVí dụ:\n0:00\n茶歇中文第102集：孙中山的一生\n0:17\n大家好，欢迎来到茶歇中文...`}
                   style={{ backgroundColor: 'var(--bg-pill)' }}
                   className="w-full p-4 rounded-[22px] text-sm font-mono-num outline-none resize-none shadow-inner"
                 />

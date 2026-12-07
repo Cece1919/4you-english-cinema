@@ -13,6 +13,13 @@ app.use(express.json({ limit: '5mb' }));
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const SEED_PATH = path.join(__dirname, 'seed-captions.json');
+let SEED_CAPTIONS = {};
+try {
+  if (fs.existsSync(SEED_PATH)) {
+    SEED_CAPTIONS = JSON.parse(fs.readFileSync(SEED_PATH, 'utf8'));
+  }
+} catch {}
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -283,6 +290,36 @@ function parseSrtOrVtt(raw) {
       }
     }
   }
+  // Support YouTube's native "Show transcript" copy-paste format:
+  // e.g. "0:00\n茶歇中文第102集...\n0:17\n大家好..."
+  if (lines.length === 0) {
+    const rawLines = normalized.split('\n').map((l) => l.trim()).filter(Boolean);
+    const ytTimeRe = /^(\d{1,2}:)?(\d{1,2}):(\d{2})$/;
+    const parsedYt = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const m = rawLines[i].match(ytTimeRe);
+      if (m) {
+        const h = m[1] ? parseInt(m[1], 10) : 0;
+        const min = parseInt(m[2], 10);
+        const sec = parseInt(m[3], 10);
+        const start = h * 3600 + min * 60 + sec;
+        const textParts = [];
+        while (i + 1 < rawLines.length && !ytTimeRe.test(rawLines[i + 1])) {
+          textParts.push(rawLines[++i]);
+        }
+        const text = cleanText(textParts.join(' '));
+        if (text) parsedYt.push({ start, text });
+      }
+    }
+    if (parsedYt.length > 0) {
+      for (let i = 0; i < parsedYt.length; i++) {
+        const start = parsedYt[i].start;
+        const nextStart = parsedYt[i + 1]?.start;
+        const end = nextStart && nextStart > start ? nextStart : start + 4;
+        lines.push({ id: i, start, end, en: parsedYt[i].text, vi: '' });
+      }
+    }
+  }
   // If user pasted plain text without timestamps, create 4-second spaced lines
   if (lines.length === 0) {
     const plainLines = raw
@@ -439,9 +476,12 @@ app.post('/api/youtube/import', async (req, res) => {
           break;
         }
       }
+      if (sourceRaw.length === 0 && SEED_CAPTIONS[`${videoId}_zh`]) {
+        sourceRaw = SEED_CAPTIONS[`${videoId}_zh`].raw || [];
+      }
       if (sourceRaw.length === 0) {
         return res.status(422).json({
-          error: 'Video này chưa có phụ đề tiếng Trung (CC) trên YouTube. Chị có thể chọn video có phụ đề tiếng Trung hoặc dán file phụ đề .SRT / văn bản tiếng Trung thủ công.',
+          error: 'YouTube đang chặn máy chủ đám mây (Render) đọc tự động phụ đề của video này. Chị chỉ cần mở video trên YouTube → bấm "Hiện bản chép lời (Show transcript)" → Copy toàn bộ rồi dán vào ô bên dưới (tự khớp đúng từng giây!), hoặc mở http://localhost:3456 trên máy Mac để tách tự động 100%.',
           needsManualSubtitles: true,
           videoId,
           lang: 'zh',
@@ -460,9 +500,12 @@ app.post('/api/youtube/import', async (req, res) => {
       if (sourceRaw.length === 0) {
         sourceRaw = await getSubtitles({ videoID: videoId, lang: 'en-GB' }).catch(() => []);
       }
+      if (sourceRaw.length === 0 && SEED_CAPTIONS[`${videoId}_en`]) {
+        sourceRaw = SEED_CAPTIONS[`${videoId}_en`].raw || [];
+      }
       if (sourceRaw.length === 0) {
         return res.status(422).json({
-          error: 'Video này chưa có phụ đề tiếng Anh (CC) trên YouTube. Chị có thể chọn video có CC hoặc dán file phụ đề .SRT / văn bản thủ công.',
+          error: 'YouTube đang chặn máy chủ đám mây (Render) đọc tự động phụ đề của video này. Chị chỉ cần mở video trên YouTube → bấm "Hiện bản chép lời (Show transcript)" → Copy toàn bộ rồi dán vào ô bên dưới (tự khớp đúng từng giây!), hoặc mở http://localhost:3456 trên máy Mac để tách tự động 100%.',
           needsManualSubtitles: true,
           videoId,
           lang: 'en',
