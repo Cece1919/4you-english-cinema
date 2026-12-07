@@ -3,6 +3,7 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const { getVideoDetails, getSubtitles } = require('youtube-caption-extractor');
+const { pinyin } = require('pinyin-pro');
 
 const app = express();
 const PORT = process.env.PORT || 3456;
@@ -128,6 +129,15 @@ function cleanText(text) {
     .trim();
 }
 
+function isLikelyChinese(subs) {
+  if (!subs || subs.length === 0) return false;
+  const sample = subs
+    .slice(0, 12)
+    .map((s) => cleanText(s.text || s.en || ''))
+    .join(' ');
+  return /[\u4E00-\u9FFF]/.test(sample);
+}
+
 function isLikelyVietnamese(subs) {
   if (!subs || subs.length === 0) return false;
   const sample = subs
@@ -143,9 +153,10 @@ function isLikelyVietnamese(subs) {
   return /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(sample);
 }
 
-function mergeCaptionLines(rawSubs) {
+function mergeCaptionLines(rawSubs, lang = 'en') {
   const merged = [];
   let buffer = null;
+  const isZh = lang === 'zh';
 
   for (const item of rawSubs) {
     const start = parseFloat(item.start) || 0;
@@ -153,16 +164,19 @@ function mergeCaptionLines(rawSubs) {
     const text = cleanText(item.text);
     if (!text) continue;
     // Skip translator credits at 0s if present
-    if (start < 2 && /translator:|reviewer:/i.test(text)) continue;
+    if (start < 2.5 && /translator:|reviewer:|翻译人员|校对人员/i.test(text)) continue;
 
     if (!buffer) {
       buffer = { start, end: start + dur, text };
     } else {
       const gap = start - buffer.end;
-      const endsSentence = /[.!?]["']?$/.test(buffer.text);
+      const endsSentence = isZh ? /[。！？!?]["'”’]?$/.test(buffer.text) : /[.!?]["']?$/.test(buffer.text);
       const combinedLen = buffer.text.length + text.length;
-      if (!endsSentence && gap < 1.2 && combinedLen < 115 && (start + dur - buffer.start) < 9) {
-        buffer.text = `${buffer.text} ${text}`.replace(/\s+/g, ' ').trim();
+      const maxLen = isZh ? 42 : 115;
+      if (!endsSentence && gap < 1.2 && combinedLen < maxLen && (start + dur - buffer.start) < 9) {
+        buffer.text = isZh
+          ? `${buffer.text}${text}`.replace(/\s+/g, ' ').trim()
+          : `${buffer.text} ${text}`.replace(/\s+/g, ' ').trim();
         buffer.end = Math.max(buffer.end, start + dur);
       } else {
         merged.push(buffer);
@@ -177,6 +191,7 @@ function mergeCaptionLines(rawSubs) {
     start: Number(line.start.toFixed(2)),
     end: Number(Math.max(line.end, line.start + 1.2).toFixed(2)),
     en: line.text,
+    pinyin: isZh ? pinyin(line.text) : '',
     vi: '',
   }));
 }
@@ -217,20 +232,23 @@ function alignVietnameseSubs(enLines, viRawSubs) {
   });
 }
 
-async function translateText(text, store) {
+async function translateText(text, store, sourceLang = 'en', targetLang = 'vi') {
   const key = cleanText(text);
   if (!key) return '';
-  if (store.translateCache[key]) return store.translateCache[key];
+  const src = sourceLang === 'zh' ? 'zh-CN' : sourceLang;
+  const cacheKey = `${src}|${targetLang}:${key}`;
+  if (store.translateCache[cacheKey]) return store.translateCache[cacheKey];
+  if (src === 'en' && targetLang === 'vi' && store.translateCache[key]) return store.translateCache[key];
 
   try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(key.slice(0, 480))}&langpair=en|vi`;
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(key.slice(0, 480))}&langpair=${src}|${targetLang}`;
     const res = await fetch(url);
     if (res.ok) {
       const data = await res.json();
       const translated = data?.responseData?.translatedText;
       if (translated && !/MYMEMORY WARNING/i.test(translated)) {
         const cleaned = cleanText(translated);
-        store.translateCache[key] = cleaned;
+        store.translateCache[cacheKey] = cleaned;
         return cleaned;
       }
     }
@@ -390,57 +408,82 @@ app.post('/api/youtube/preview', async (req, res) => {
 
 app.post('/api/youtube/import', async (req, res) => {
   try {
-    const { url, forceRefresh } = req.body || {};
+    const { url, forceRefresh, lang: reqLang } = req.body || {};
+    const lang = reqLang === 'zh' ? 'zh' : 'en';
     const videoId = extractVideoId(url);
     if (!videoId) {
       return res.status(400).json({ error: 'Không nhận diện được link YouTube. Chị vui lòng dán link dạng youtube.com/watch?v=... hoặc youtu.be/...' });
     }
 
     const store = loadStore();
-    const existing = store.videos.find((v) => v.videoId === videoId);
+    const existing = store.videos.find((v) => v.videoId === videoId && (v.lang || 'en') === lang);
     const existingViValid = existing?.subtitles?.some((s) => s.vi) ? isLikelyVietnamese(existing.subtitles) : false;
     if (existing && !forceRefresh && existing.subtitles?.length > 0 && existingViValid) {
       return res.json({ video: existing, cached: true });
     }
 
-    const [oembed, details, viSubs] = await Promise.all([
+    const [oembed, viSubs] = await Promise.all([
       fetchOEmbed(videoId),
-      getVideoDetails({ videoID: videoId, lang: 'en' }).catch(() => null),
       getSubtitles({ videoID: videoId, lang: 'vi' }).catch(() => []),
     ]);
 
-    let enRaw = details?.subtitles || [];
-    if (enRaw.length === 0) {
-      // Try auto-generated English captions explicitly
-      enRaw = await getSubtitles({ videoID: videoId, lang: 'en-US' }).catch(() => []);
-    }
-    if (enRaw.length === 0) {
-      enRaw = await getSubtitles({ videoID: videoId, lang: 'en-GB' }).catch(() => []);
+    let sourceRaw = [];
+    let detailsTitle = '';
+
+    if (lang === 'zh') {
+      const zhCodes = ['zh-Hans', 'zh-CN', 'zh', 'zh-Hant', 'zh-TW'];
+      for (const code of zhCodes) {
+        const subs = await getSubtitles({ videoID: videoId, lang: code }).catch(() => []);
+        if (subs.length > 0 && isLikelyChinese(subs)) {
+          sourceRaw = subs;
+          break;
+        }
+      }
+      if (sourceRaw.length === 0) {
+        return res.status(422).json({
+          error: 'Video này chưa có phụ đề tiếng Trung (CC) trên YouTube. Chị có thể chọn video có phụ đề tiếng Trung hoặc dán file phụ đề .SRT / văn bản tiếng Trung thủ công.',
+          needsManualSubtitles: true,
+          videoId,
+          lang: 'zh',
+          title: oembed?.title || `YouTube (${videoId})`,
+          channel: oembed?.author_name || 'YouTube',
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        });
+      }
+    } else {
+      const details = await getVideoDetails({ videoID: videoId, lang: 'en' }).catch(() => null);
+      detailsTitle = details?.title || '';
+      sourceRaw = details?.subtitles || [];
+      if (sourceRaw.length === 0) {
+        sourceRaw = await getSubtitles({ videoID: videoId, lang: 'en-US' }).catch(() => []);
+      }
+      if (sourceRaw.length === 0) {
+        sourceRaw = await getSubtitles({ videoID: videoId, lang: 'en-GB' }).catch(() => []);
+      }
+      if (sourceRaw.length === 0) {
+        return res.status(422).json({
+          error: 'Video này chưa có phụ đề tiếng Anh (CC) trên YouTube. Chị có thể chọn video có CC hoặc dán file phụ đề .SRT / văn bản thủ công.',
+          needsManualSubtitles: true,
+          videoId,
+          lang: 'en',
+          title: oembed?.title || detailsTitle || `YouTube (${videoId})`,
+          channel: oembed?.author_name || 'YouTube',
+          thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        });
+      }
     }
 
-    if (enRaw.length === 0) {
-      return res.status(422).json({
-        error: 'Video này chưa có phụ đề tiếng Anh (CC) trên YouTube. Chị có thể chọn video có CC hoặc dán file phụ đề .SRT / văn bản thủ công.',
-        needsManualSubtitles: true,
-        videoId,
-        title: oembed?.title || details?.title || `YouTube (${videoId})`,
-        channel: oembed?.author_name || 'YouTube',
-        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-      });
-    }
-
-    let subtitles = mergeCaptionLines(enRaw);
+    let subtitles = mergeCaptionLines(sourceRaw, lang);
     const hasNativeVi = viSubs && viSubs.length > 0 && isLikelyVietnamese(viSubs);
     if (hasNativeVi) {
       subtitles = alignVietnameseSubs(subtitles, viSubs);
     } else {
-      // Translate the first 15 lines in parallel batches so Vietnamese appears immediately
       const initialCount = Math.min(15, subtitles.length);
       for (let i = 0; i < initialCount; i += 5) {
         const batch = subtitles.slice(i, Math.min(i + 5, initialCount));
         await Promise.all(
           batch.map(async (line) => {
-            line.vi = await translateText(line.en, store);
+            line.vi = await translateText(line.en, store, lang, 'vi');
           })
         );
       }
@@ -452,11 +495,12 @@ app.post('/api/youtube/import', async (req, res) => {
 
     const videoObj = {
       videoId,
-      title: oembed?.title || details?.title || `YouTube Video (${videoId})`,
+      lang,
+      title: oembed?.title || detailsTitle || `YouTube Video (${videoId})`,
       channel: oembed?.author_name || 'YouTube',
       thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       duration: `${mins}:${secs}`,
-      level: existing?.level || 'B1',
+      level: existing?.level || (lang === 'zh' ? 'HSK' : 'B1'),
       hasNativeVi,
       subtitles,
       progress: existing?.progress || {
@@ -468,7 +512,7 @@ app.post('/api/youtube/import', async (req, res) => {
       addedAt: existing?.addedAt || Date.now(),
     };
 
-    const idx = store.videos.findIndex((v) => v.videoId === videoId);
+    const idx = store.videos.findIndex((v) => v.videoId === videoId && (v.lang || 'en') === lang);
     if (idx >= 0) store.videos[idx] = videoObj;
     else store.videos.unshift(videoObj);
 
@@ -482,18 +526,29 @@ app.post('/api/youtube/import', async (req, res) => {
 
 app.post('/api/youtube/import-custom', async (req, res) => {
   try {
-    const { url, title, srtText } = req.body || {};
+    const { url, title, srtText, lang: reqLang } = req.body || {};
     const videoId = extractVideoId(url);
     if (!videoId) return res.status(400).json({ error: 'Link YouTube không hợp lệ.' });
-    if (!srtText || !srtText.trim()) return res.status(400).json({ error: 'Vui lòng dán nội dung phụ đề SRT hoặc kịch bản tiếng Anh.' });
+    if (!srtText || !srtText.trim()) return res.status(400).json({ error: 'Vui lòng dán nội dung phụ đề SRT hoặc kịch bản.' });
+
+    const detectedZh = /[\u4E00-\u9FFF]/.test(srtText);
+    const lang = reqLang === 'zh' || detectedZh ? 'zh' : 'en';
 
     const store = loadStore();
     const oembed = await fetchOEmbed(videoId);
-    const subtitles = parseSrtOrVtt(srtText);
+    const subtitles = parseSrtOrVtt(srtText).map((line) => ({
+      ...line,
+      pinyin: lang === 'zh' ? pinyin(line.en) : '',
+    }));
 
     const initialCount = Math.min(12, subtitles.length);
-    for (let i = 0; i < initialCount; i++) {
-      subtitles[i].vi = await translateText(subtitles[i].en, store);
+    for (let i = 0; i < initialCount; i += 4) {
+      const batch = subtitles.slice(i, Math.min(i + 4, initialCount));
+      await Promise.all(
+        batch.map(async (line) => {
+          line.vi = await translateText(line.en, store, lang, 'vi');
+        })
+      );
     }
 
     const lastEnd = subtitles[subtitles.length - 1]?.end || 0;
@@ -502,18 +557,19 @@ app.post('/api/youtube/import-custom', async (req, res) => {
 
     const videoObj = {
       videoId,
+      lang,
       title: title || oembed?.title || `YouTube Video (${videoId})`,
       channel: oembed?.author_name || 'YouTube',
       thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       duration: `${mins}:${secs}`,
-      level: 'B1',
+      level: lang === 'zh' ? 'HSK' : 'B1',
       hasNativeVi: false,
       subtitles,
       progress: { lastLineIndex: 0, dictatedIds: [], shadowedIds: [], updatedAt: Date.now() },
       addedAt: Date.now(),
     };
 
-    const idx = store.videos.findIndex((v) => v.videoId === videoId);
+    const idx = store.videos.findIndex((v) => v.videoId === videoId && (v.lang || 'en') === lang);
     if (idx >= 0) store.videos[idx] = videoObj;
     else store.videos.unshift(videoObj);
     saveStore(store);
@@ -526,9 +582,11 @@ app.post('/api/youtube/import-custom', async (req, res) => {
 
 app.post('/api/translate-lines', async (req, res) => {
   try {
-    const { videoId, lineIds, lines } = req.body || {};
+    const { videoId, lineIds, lines, lang: reqLang } = req.body || {};
+    const lang = reqLang === 'zh' ? 'zh' : 'en';
     const store = loadStore();
-    const video = store.videos.find((v) => v.videoId === videoId);
+    const video = store.videos.find((v) => v.videoId === videoId && (v.lang || 'en') === lang) ||
+      store.videos.find((v) => v.videoId === videoId);
     const updated = {};
 
     // Stateless mode: client sends { id, en } directly (works even after cloud restarts)
@@ -539,7 +597,8 @@ app.post('/api/translate-lines', async (req, res) => {
         await Promise.all(
           batch.map(async (item) => {
             if (!item?.en) return;
-            const vi = await translateText(item.en, store);
+            const srcLang = /[\u4E00-\u9FFF]/.test(item.en) ? 'zh' : lang;
+            const vi = await translateText(item.en, store, srcLang, 'vi');
             updated[item.id] = vi;
             if (video) {
               const found = video.subtitles.find((l) => l.id === item.id);
@@ -561,7 +620,7 @@ app.post('/api/translate-lines', async (req, res) => {
         batch.map(async (id) => {
           const line = video.subtitles.find((l) => l.id === id);
           if (line && !line.vi) {
-            const vi = await translateText(line.en, store);
+            const vi = await translateText(line.en, store, video.lang || lang, 'vi');
             line.vi = vi;
             updated[id] = vi;
           } else if (line) {
@@ -579,7 +638,39 @@ app.post('/api/translate-lines', async (req, res) => {
 
 app.get('/api/dictionary', async (req, res) => {
   try {
-    const rawWord = (req.query.word || '').toString().trim().toLowerCase().replace(/[^a-z'-]/g, '');
+    const rawInput = (req.query.word || '').toString().trim();
+    const isZh = req.query.lang === 'zh' || /[\u4E00-\u9FFF]/.test(rawInput);
+
+    if (isZh) {
+      const zhWord = rawInput.replace(/[^\u4E00-\u9FFF]/g, '');
+      if (!zhWord) return res.status(400).json({ error: 'Thiếu chữ Hán cần tra.' });
+      const store = loadStore();
+      const cacheKey = `zh:${zhWord}`;
+      if (store.dictCache[cacheKey]) return res.json(store.dictCache[cacheKey]);
+
+      const [meaningVi, meaningEn] = await Promise.all([
+        translateText(zhWord, store, 'zh', 'vi'),
+        translateText(zhWord, store, 'zh', 'en'),
+      ]);
+
+      const result = {
+        word: zhWord,
+        lang: 'zh',
+        phonetic: pinyin(zhWord),
+        audio: '',
+        meaningVi: meaningVi || zhWord,
+        partOfSpeech: 'Tiếng Trung',
+        meaningEn: meaningEn || '',
+        meanings: meaningEn
+          ? [{ partOfSpeech: 'English gloss', definitions: [{ definition: meaningEn, example: '' }] }]
+          : [],
+      };
+      store.dictCache[cacheKey] = result;
+      saveStore(store);
+      return res.json(result);
+    }
+
+    const rawWord = rawInput.toLowerCase().replace(/[^a-z'-]/g, '');
     if (!rawWord) return res.status(400).json({ error: 'Thiếu từ cần tra.' });
 
     const store = loadStore();
@@ -591,7 +682,7 @@ app.get('/api/dictionary', async (req, res) => {
       fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(rawWord)}`)
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
-      translateText(rawWord, store),
+      translateText(rawWord, store, 'en', 'vi'),
     ]);
 
     const entry = Array.isArray(dictRes) ? dictRes[0] : null;
@@ -613,6 +704,7 @@ app.get('/api/dictionary', async (req, res) => {
 
     const result = {
       word: entry?.word || rawWord,
+      lang: 'en',
       phonetic,
       audio,
       meaningVi: meaningVi || rawWord,
@@ -679,6 +771,7 @@ app.post('/api/vocab', (req, res) => {
   const newItem = {
     id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     word: item.word.trim(),
+    lang: item.lang || (/[\u4E00-\u9FFF]/.test(item.word) ? 'zh' : 'en'),
     phonetic: item.phonetic || '',
     audio: item.audio || '',
     partOfSpeech: item.partOfSpeech || '',

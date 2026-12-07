@@ -67,6 +67,7 @@ export default function VocabVaultView({
       const dict = await apiRequest(`/api/dictionary?word=${encodeURIComponent(quickWord.trim())}`);
       await onAddWord({
         word: dict.word || quickWord.trim(),
+        lang: dict.lang || (/[\u4E00-\u9FFF]/.test(quickWord) ? 'zh' : 'en'),
         phonetic: dict.phonetic || '',
         audio: dict.audio || '',
         partOfSpeech: dict.partOfSpeech || '',
@@ -190,7 +191,7 @@ export default function VocabVaultView({
                             </span>
                           )}
                           <button
-                            onClick={() => playAudioOrSpeak(w.audio, w.word)}
+                            onClick={() => playAudioOrSpeak(w.audio, w.word, w.lang || 'en')}
                             className="soft-pill p-1.5 rounded-full cursor-pointer"
                           >
                             <Volume2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-rose)' }} />
@@ -287,7 +288,7 @@ export default function VocabVaultView({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        playAudioOrSpeak(currentCard.audio, currentCard.word);
+                        playAudioOrSpeak(currentCard.audio, currentCard.word, currentCard.lang || 'en');
                       }}
                       style={{ backgroundColor: 'var(--bg-blush)' }}
                       className="px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
@@ -387,7 +388,7 @@ export default function VocabVaultView({
               return (
                 <div
                   key={w.id}
-                  onClick={() => playAudioOrSpeak(w.audio, w.word)}
+                  onClick={() => playAudioOrSpeak(w.audio, w.word, w.lang || 'en')}
                   className="soft-sage-card p-5 rounded-[26px] text-center space-y-1.5 hover:-translate-y-0.5 transition cursor-pointer"
                 >
                   <div className="text-3xl">{stage.emoji}</div>

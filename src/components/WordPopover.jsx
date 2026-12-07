@@ -4,6 +4,7 @@ import { apiRequest, playAudioOrSpeak } from '../utils/api';
 
 export default function WordPopover({
   word,
+  lang = 'en',
   contextSentenceEn,
   contextSentenceVi,
   videoId,
@@ -17,7 +18,10 @@ export default function WordPopover({
   const [entry, setEntry] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  const cleanWord = (word || '').replace(/^[^a-zA-Z]+|[^a-zA-Z']+$/g, '');
+  const isZh = lang === 'zh' || /[\u4E00-\u9FFF]/.test(word || '');
+  const cleanWord = isZh
+    ? (word || '').replace(/[^\u4E00-\u9FFF]/g, '')
+    : (word || '').replace(/^[^a-zA-Z]+|[^a-zA-Z']+$/g, '');
   const isSaved = savedWords.some(
     (w) => w.word.toLowerCase() === cleanWord.toLowerCase()
   );
@@ -26,7 +30,7 @@ export default function WordPopover({
     if (!cleanWord) return;
     let cancelled = false;
     setLoading(true);
-    apiRequest(`/api/dictionary?word=${encodeURIComponent(cleanWord)}`)
+    apiRequest(`/api/dictionary?word=${encodeURIComponent(cleanWord)}&lang=${isZh ? 'zh' : 'en'}`)
       .then((data) => {
         if (!cancelled) {
           setEntry(data);
@@ -57,6 +61,7 @@ export default function WordPopover({
     setSaving(true);
     await onSaveWord({
       word: entry.word || cleanWord,
+      lang: isZh ? 'zh' : 'en',
       phonetic: entry.phonetic || '',
       audio: entry.audio || '',
       partOfSpeech: entry.partOfSpeech || '',
@@ -93,7 +98,7 @@ export default function WordPopover({
                 </span>
               )}
               <button
-                onClick={() => playAudioOrSpeak(entry?.audio, cleanWord)}
+                onClick={() => playAudioOrSpeak(entry?.audio, cleanWord, isZh ? 'zh' : 'en')}
                 className="soft-pill p-2 rounded-full transition cursor-pointer"
                 title="Nghe phát âm"
               >

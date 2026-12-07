@@ -18,6 +18,8 @@ import { apiRequest, extractYouTubeIdClient } from '../utils/api';
 
 export default function HomeView({
   mode = 'home',
+  studyLang = 'en',
+  onChangeStudyLang,
   videos,
   featured,
   onOpenVideo,
@@ -29,6 +31,7 @@ export default function HomeView({
   needsManualSub,
   onClearError,
 }) {
+  const isZh = studyLang === 'zh';
   const [urlInput, setUrlInput] = useState('');
   const [preview, setPreview] = useState(null);
   const [showManualModal, setShowManualModal] = useState(false);
@@ -118,22 +121,44 @@ export default function HomeView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             {/* Left Editorial Title + Pill Import Box */}
             <div className="lg:col-span-8 space-y-5">
-              <div className="inline-flex items-center gap-2 soft-pill px-4 py-1.5 rounded-full text-[11px] font-semibold uppercase tracking-wider">
-                <span>.old videos.</span>
-                <span style={{ color: 'var(--accent-rose)' }}>with new fluency</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="soft-pill inline-flex p-1 rounded-full gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onChangeStudyLang?.('en')}
+                    style={!isZh ? { backgroundColor: 'var(--accent-ink)', color: '#fff' } : undefined}
+                    className={`px-3.5 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                      !isZh ? '' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    🇺🇸 Tiếng Anh (EN)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeStudyLang?.('zh')}
+                    style={isZh ? { backgroundColor: 'var(--accent-rose)', color: '#fff' } : undefined}
+                    className={`px-3.5 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                      isZh ? '' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    🇨🇳 Tiếng Trung (中文)
+                  </button>
+                </div>
               </div>
 
               <h1 className="font-display-soft text-4xl sm:text-5xl font-semibold leading-[1.15] tracking-tight">
-                Học tiếng Anh qua{' '}
+                Học{' '}
                 <span className="font-bold" style={{ color: 'var(--accent-rose)' }}>
-                  YouTube song ngữ
+                  {isZh ? 'tiếng Trung song ngữ' : 'tiếng Anh song ngữ'}
                 </span>
                 <br />
-                nhẹ nhàng từng câu một.
+                qua YouTube từng câu một.
               </h1>
 
               <p className="font-editorial-mono text-xs sm:text-sm font-medium leading-relaxed max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
-                Dán link YouTube để tự động tách phụ đề Anh – Việt, bấm vào từ để tra từ điển &amp; lưu Flashcard, luyện Dictation và Shadowing theo cách êm dịu nhất.
+                {isZh
+                  ? 'Dán link YouTube có phụ đề tiếng Trung (CC) để tự động hiện Chữ Hán + Pinyin + Nghĩa Việt, luyện Shadowing giọng phổ thông (zh-CN), Dictation và lưu Flashcard.'
+                  : 'Dán link YouTube để tự động tách phụ đề Anh – Việt, bấm vào từ để tra từ điển & lưu Flashcard, luyện Dictation và Shadowing theo cách êm dịu nhất.'}
               </p>
 
               {/* Floating Matte Pearl Pill URL Input (inspired by Screen 2 SEARCH pill) */}
@@ -347,7 +372,7 @@ export default function HomeView({
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />
                       <span className="absolute top-2.5 left-2.5 soft-pill px-2.5 py-0.5 rounded-full text-[10px] font-mono-num font-bold">
-                        {v.level || 'B1'}
+                        {v.lang === 'zh' ? '🇨🇳 ZH' : '🇺🇸 EN'} • {v.level || (v.lang === 'zh' ? 'HSK' : 'B1')}
                       </span>
                       <span className="absolute bottom-2.5 right-2.5 soft-pill px-2.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold">
                         {v.duration}

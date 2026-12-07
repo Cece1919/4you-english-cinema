@@ -8,10 +8,11 @@ import {
   ArrowRight,
   Sparkles,
 } from 'lucide-react';
-import { compareSentenceWords, normalizeWord } from '../utils/api';
+import { compareSentenceWords, normalizeWord, tokenizeSentence } from '../utils/api';
 
 export default function DictationPanel({
   line,
+  lang = 'en',
   lineIndex,
   totalLines,
   onReplayLine,
@@ -19,6 +20,7 @@ export default function DictationPanel({
   onMarkCompleted,
   onWordClick,
 }) {
+  const isZh = lang === 'zh';
   const [subMode, setSubMode] = useState('full');
   const [input, setInput] = useState('');
   const [clozeAnswers, setClozeAnswers] = useState({});
@@ -27,13 +29,13 @@ export default function DictationPanel({
 
   const clozeTokens = useMemo(() => {
     if (!line?.en) return [];
-    const words = line.en.split(/\s+/).filter(Boolean);
+    const words = tokenizeSentence(line.en, isZh ? 'zh' : 'en');
     return words.map((raw, idx) => {
-      const clean = normalizeWord(raw);
-      const isBlank = clean.length >= 4 && idx % 3 === 1;
+      const clean = normalizeWord(raw, isZh ? 'zh' : 'en');
+      const isBlank = isZh ? clean.length === 1 && idx % 4 === 1 : clean.length >= 4 && idx % 3 === 1;
       return { raw, clean, isBlank, idx };
     });
-  }, [line?.id, line?.en]);
+  }, [line?.id, line?.en, isZh]);
 
   useEffect(() => {
     setInput('');
@@ -46,23 +48,27 @@ export default function DictationPanel({
 
   const handleCheckFull = (e) => {
     e?.preventDefault();
-    const res = compareSentenceWords(line.en, input);
+    const res = compareSentenceWords(line.en, input, isZh ? 'zh' : 'en');
     setChecked(res);
     if (res.score >= 85) onMarkCompleted(line.id);
   };
 
   const handleHint = () => {
     if (subMode === 'full') {
-      const targetWords = line.en.split(/\s+/).filter(Boolean);
-      const currentWords = input.trim().split(/\s+/).filter(Boolean);
+      const targetWords = tokenizeSentence(line.en, isZh ? 'zh' : 'en');
+      const currentWords = isZh
+        ? Array.from(input.trim()).filter((c) => c.trim())
+        : input.trim().split(/\s+/).filter(Boolean);
       const nextIdx = currentWords.length;
       if (nextIdx < targetWords.length) {
         const nextWord = targetWords[nextIdx];
-        setInput((prev) => (prev.trim() ? `${prev.trim()} ${nextWord} ` : `${nextWord} `));
+        setInput((prev) =>
+          isZh ? `${prev}${nextWord}` : prev.trim() ? `${prev.trim()} ${nextWord} ` : `${nextWord} `
+        );
       }
     } else {
       const firstEmpty = clozeTokens.find(
-        (t) => t.isBlank && normalizeWord(clozeAnswers[t.idx] || '') !== t.clean
+        (t) => t.isBlank && normalizeWord(clozeAnswers[t.idx] || '', isZh ? 'zh' : 'en') !== t.clean
       );
       if (firstEmpty) {
         setClozeAnswers((prev) => ({ ...prev, [firstEmpty.idx]: firstEmpty.clean }));
@@ -75,7 +81,7 @@ export default function DictationPanel({
     if (blanks.length === 0) return;
     let correct = 0;
     blanks.forEach((b) => {
-      if (normalizeWord(clozeAnswers[b.idx] || '') === b.clean) correct++;
+      if (normalizeWord(clozeAnswers[b.idx] || '', isZh ? 'zh' : 'en') === b.clean) correct++;
     });
     const score = Math.round((correct / blanks.length) * 100);
     setChecked({ score, matchedCount: correct, total: blanks.length, isCloze: true });
@@ -155,7 +161,11 @@ export default function DictationPanel({
                 handleCheckFull();
               }
             }}
-            placeholder="Nghe kỹ câu đang phát và gõ lại bằng tiếng Anh rồi nhấn Enter..."
+            placeholder={
+              isZh
+                ? 'Nghe kỹ câu tiếng Trung đang phát và gõ chữ Hán rồi nhấn Enter...'
+                : 'Nghe kỹ câu đang phát và gõ lại bằng tiếng Anh rồi nhấn Enter...'
+            }
             style={{ backgroundColor: 'var(--bg-pill)' }}
             className="w-full p-4 rounded-[22px] text-base outline-none resize-none shadow-inner"
           />
@@ -274,12 +284,12 @@ export default function DictationPanel({
       )}
 
       {showAnswer && (
-        <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-4 rounded-[22px] space-y-1">
+        <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-4 rounded-[22px] space-y-1.5">
           <div className="text-[10px] font-editorial-mono uppercase tracking-wider opacity-55">
             Đáp án đầy đủ (bấm vào từ để tra)
           </div>
-          <div className="flex flex-wrap gap-1.5 text-base font-semibold">
-            {line.en.split(/\s+/).map((w, idx) => (
+          <div className={`flex flex-wrap ${isZh ? 'gap-0.5 text-xl' : 'gap-1.5 text-base'} font-semibold`}>
+            {tokenizeSentence(line.en, isZh ? 'zh' : 'en').map((w, idx) => (
               <button
                 key={idx}
                 onClick={() => onWordClick(w)}
@@ -289,6 +299,11 @@ export default function DictationPanel({
               </button>
             ))}
           </div>
+          {isZh && line.pinyin && (
+            <div className="text-xs font-mono-num" style={{ color: 'var(--accent-rose)' }}>
+              {line.pinyin}
+            </div>
+          )}
         </div>
       )}
     </div>

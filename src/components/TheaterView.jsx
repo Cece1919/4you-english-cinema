@@ -16,7 +16,7 @@ import {
   ArrowLeft,
   Loader2,
 } from 'lucide-react';
-import { apiRequest, formatTime } from '../utils/api';
+import { apiRequest, formatTime, tokenizeSentence } from '../utils/api';
 import DictationPanel from './DictationPanel';
 import ShadowingPanel from './ShadowingPanel';
 import WordPopover from './WordPopover';
@@ -49,11 +49,14 @@ export default function TheaterView({
   onUpdateVideo,
   onBackHome,
 }) {
+  const videoLang = video?.lang === 'zh' ? 'zh' : 'en';
+  const isZh = videoLang === 'zh';
   const [practiceMode, setPracticeMode] = useState(initialMode);
   const [activeIndex, setActiveIndex] = useState(video?.progress?.lastLineIndex || 0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showEn, setShowEn] = useState(true);
+  const [showPinyin, setShowPinyin] = useState(true);
   const [showVi, setShowVi] = useState(true);
   const [loopLine, setLoopLine] = useState(false);
   const [autoPause, setAutoPause] = useState(false);
@@ -101,7 +104,7 @@ export default function TheaterView({
     setTranslating(true);
     apiRequest('/api/translate-lines', {
       method: 'POST',
-      body: JSON.stringify({ videoId: video.videoId, lines: missingLines }),
+      body: JSON.stringify({ videoId: video.videoId, lang: videoLang, lines: missingLines }),
     })
       .then((res) => {
         if (cancelled || !res.translations) return;
@@ -436,8 +439,19 @@ export default function TheaterView({
                   showEn ? '' : 'soft-pill opacity-50'
                 }`}
               >
-                EN
+                {isZh ? '中文' : 'EN'}
               </button>
+              {isZh && (
+                <button
+                  onClick={() => setShowPinyin((v) => !v)}
+                  style={showPinyin ? { backgroundColor: 'var(--accent-ink)', color: '#fff' } : undefined}
+                  className={`px-3 py-1.5 rounded-full font-mono-num font-semibold cursor-pointer ${
+                    showPinyin ? '' : 'soft-pill opacity-50'
+                  }`}
+                >
+                  Pinyin
+                </button>
+              )}
               <button
                 onClick={() => setShowVi((v) => !v)}
                 style={showVi ? { backgroundColor: 'var(--accent-rose)', color: '#fff' } : undefined}
@@ -453,13 +467,19 @@ export default function TheaterView({
 
           {/* Bilingual Cinema Subtitle Stage */}
           {practiceMode === 'cinema' && currentLine && (
-            <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-6 rounded-[28px] text-center space-y-3 shadow-md">
+            <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-6 rounded-[28px] text-center space-y-2.5 shadow-md">
               <div className="text-[11px] font-editorial-mono opacity-55">
-                Bấm vào bất kỳ từ tiếng Anh nào để tra từ điển &amp; lưu Flashcard
+                {isZh
+                  ? 'Bấm vào bất kỳ chữ Hán nào để xem Pinyin, tra nghĩa & lưu Flashcard'
+                  : 'Bấm vào bất kỳ từ tiếng Anh nào để tra từ điển & lưu Flashcard'}
               </div>
               {showEn && (
-                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xl sm:text-2xl font-bold leading-relaxed">
-                  {currentLine.en.split(/\s+/).map((word, idx) => (
+                <div
+                  className={`flex flex-wrap items-center justify-center ${
+                    isZh ? 'gap-x-1 gap-y-1 text-2xl sm:text-3xl' : 'gap-x-2 gap-y-1 text-xl sm:text-2xl'
+                  } font-bold leading-relaxed`}
+                >
+                  {tokenizeSentence(currentLine.en, videoLang).map((word, idx) => (
                     <button
                       key={idx}
                       onClick={() => {
@@ -473,6 +493,11 @@ export default function TheaterView({
                   ))}
                 </div>
               )}
+              {isZh && showPinyin && currentLine.pinyin && (
+                <p className="text-sm sm:text-base font-mono-num opacity-80">
+                  {currentLine.pinyin}
+                </p>
+              )}
               {showVi && (
                 <p className="text-base sm:text-lg font-semibold" style={{ color: 'var(--accent-rose)' }}>
                   {currentLine.vi || 'Đang dịch câu này...'}
@@ -484,6 +509,7 @@ export default function TheaterView({
           {practiceMode === 'dictation' && (
             <DictationPanel
               line={currentLine}
+              lang={videoLang}
               lineIndex={activeIndex}
               totalLines={subtitles.length}
               onReplayLine={replayCurrentLine}
@@ -499,6 +525,7 @@ export default function TheaterView({
           {practiceMode === 'shadowing' && (
             <ShadowingPanel
               line={currentLine}
+              lang={videoLang}
               lineIndex={activeIndex}
               totalLines={subtitles.length}
               onReplayLine={replayCurrentLine}
@@ -577,10 +604,15 @@ export default function TheaterView({
 
                   {hideTextInDictation ? (
                     <p className="text-xs italic opacity-60">
-                      [Đang ẩn câu tiếng Anh để chị luyện Dictation...]
+                      [Đang ẩn câu {isZh ? 'tiếng Trung' : 'tiếng Anh'} để chị luyện Dictation...]
                     </p>
                   ) : (
-                    showEn && <p className="text-sm font-semibold leading-snug">{line.en}</p>
+                    <>
+                      {showEn && <p className="text-sm font-semibold leading-snug">{line.en}</p>}
+                      {isZh && showPinyin && line.pinyin && (
+                        <p className="text-[11px] font-mono-num opacity-75 mt-0.5">{line.pinyin}</p>
+                      )}
+                    </>
                   )}
 
                   {showVi && line.vi && (
@@ -596,6 +628,7 @@ export default function TheaterView({
       {selectedWord && (
         <WordPopover
           word={selectedWord}
+          lang={videoLang}
           contextSentenceEn={currentLine?.en}
           contextSentenceVi={currentLine?.vi}
           videoId={video.videoId}

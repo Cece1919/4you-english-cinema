@@ -8,10 +8,11 @@ import {
   Sparkles,
   AlertCircle,
 } from 'lucide-react';
-import { compareSentenceWords, speakEnglish } from '../utils/api';
+import { compareSentenceWords, speakText, tokenizeSentence } from '../utils/api';
 
 export default function ShadowingPanel({
   line,
+  lang = 'en',
   lineIndex,
   totalLines,
   onReplayLine,
@@ -19,6 +20,7 @@ export default function ShadowingPanel({
   onMarkCompleted,
   onWordClick,
 }) {
+  const isZh = lang === 'zh';
   const [recording, setRecording] = useState(false);
   const [spokenText, setSpokenText] = useState('');
   const [recordedUrl, setRecordedUrl] = useState(null);
@@ -88,7 +90,7 @@ export default function ShadowingPanel({
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRec) {
       const rec = new SpeechRec();
-      rec.lang = 'en-US';
+      rec.lang = isZh ? 'zh-CN' : 'en-US';
       rec.interimResults = true;
       rec.continuous = true;
       let finalTranscript = '';
@@ -97,13 +99,13 @@ export default function ShadowingPanel({
         let interim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const piece = event.results[i][0].transcript;
-          if (event.results[i].isFinal) finalTranscript += piece + ' ';
+          if (event.results[i].isFinal) finalTranscript += piece + (isZh ? '' : ' ');
           else interim += piece;
         }
         const combined = (finalTranscript + interim).trim();
         setSpokenText(combined);
         if (combined && line?.en) {
-          const evalRes = compareSentenceWords(line.en, combined);
+          const evalRes = compareSentenceWords(line.en, combined, isZh ? 'zh' : 'en');
           setResult(evalRes);
           if (evalRes.score >= 75) onMarkCompleted(line.id);
         }
@@ -140,26 +142,26 @@ export default function ShadowingPanel({
             Nghe giọng gốc (R)
           </button>
           <button
-            onClick={() => speakEnglish(line.en, 0.8)}
+            onClick={() => speakText(line.en, isZh ? 'zh' : 'en', 0.8)}
             className="soft-pill px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
           >
             <Volume2 className="w-3.5 h-3.5" />
-            Đọc chậm 0.8x
+            Đọc chậm 0.8x ({isZh ? 'ZH' : 'EN'})
           </button>
         </div>
       </div>
 
       {/* Target Sentence */}
       <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-5 rounded-[22px] space-y-2 shadow-inner">
-        <div className="flex flex-wrap gap-1.5 text-lg sm:text-xl font-bold leading-relaxed">
-          {line.en.split(/\s+/).map((w, idx) => {
+        <div className={`flex flex-wrap ${isZh ? 'gap-0.5 text-2xl' : 'gap-1.5 text-lg sm:text-xl'} font-bold leading-relaxed`}>
+          {tokenizeSentence(line.en, isZh ? 'zh' : 'en').map((w, idx) => {
             const evalWord = result?.results?.[idx];
             return (
               <button
                 key={idx}
                 onClick={() => onWordClick(w)}
-                className={`px-1.5 rounded-lg transition cursor-pointer hover:underline ${
-                  evalWord
+                className={`px-1 rounded-lg transition cursor-pointer hover:underline ${
+                  evalWord && evalWord.status !== 'punctuation'
                     ? evalWord.status === 'correct'
                       ? 'bg-emerald-600/20 text-emerald-900 dark:text-emerald-200'
                       : 'bg-rose-500/20 text-rose-900 dark:text-rose-200'
@@ -171,6 +173,11 @@ export default function ShadowingPanel({
             );
           })}
         </div>
+        {isZh && line.pinyin && (
+          <p className="text-sm font-mono-num" style={{ color: 'var(--accent-rose)' }}>
+            {line.pinyin}
+          </p>
+        )}
         {line.vi && (
           <p className="text-sm font-editorial-mono" style={{ color: 'var(--text-secondary)' }}>
             {line.vi}

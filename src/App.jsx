@@ -18,6 +18,7 @@ import { apiRequest } from './utils/api';
 export default function App() {
   // Default to the Soft Blush Pink & Warm Sage Light aesthetic from user's reference
   const [darkMode, setDarkMode] = useState(false);
+  const [studyLang, setStudyLang] = useState('en'); // 'en' | 'zh'
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState('home');
 
@@ -118,29 +119,36 @@ export default function App() {
     return vocab.filter((v) => !v.nextReview || v.nextReview <= now).length;
   }, [vocab]);
 
-  const handleImportUrl = async (url, targetTab = 'theater') => {
+  const handleImportUrl = async (url, targetTab = 'theater', langOverride = null) => {
+    const lang = langOverride || studyLang;
     setImporting(true);
     setImportError('');
     setNeedsManualSub(null);
     try {
       const res = await apiRequest('/api/youtube/import', {
         method: 'POST',
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, lang }),
       });
       if (res.video) {
         setActiveVideo(res.video);
         setJumpTimestamp(null);
         setVideos((prev) => {
-          const exists = prev.some((v) => v.videoId === res.video.videoId);
+          const exists = prev.some(
+            (v) => v.videoId === res.video.videoId && (v.lang || 'en') === (res.video.lang || 'en')
+          );
           return exists
-            ? prev.map((v) => (v.videoId === res.video.videoId ? res.video : v))
+            ? prev.map((v) =>
+                v.videoId === res.video.videoId && (v.lang || 'en') === (res.video.lang || 'en')
+                  ? res.video
+                  : v
+              )
             : [res.video, ...prev];
         });
         setActiveTab(targetTab);
         showToast(
           res.cached
             ? 'Đã mở lại bài học từ thư viện!'
-            : `Đã tách ${res.video.subtitles.length} câu phụ đề song ngữ!`
+            : `Đã tách ${res.video.subtitles.length} câu phụ đề ${lang === 'zh' ? 'Trung – Việt + Pinyin' : 'Anh – Việt'}!`
         );
       }
     } catch (err) {
@@ -159,7 +167,7 @@ export default function App() {
     try {
       const res = await apiRequest('/api/youtube/import-custom', {
         method: 'POST',
-        body: JSON.stringify({ url, title, srtText }),
+        body: JSON.stringify({ url, title, srtText, lang: studyLang }),
       });
       if (res.video) {
         setActiveVideo(res.video);
@@ -295,10 +303,14 @@ export default function App() {
               <div className="md:hidden w-8 h-8 rounded-full bg-white/75 flex items-center justify-center font-display-soft font-bold text-xs">
                 4Y
               </div>
-              <div className="soft-pill px-4 py-1.5 rounded-full text-[11px] font-semibold tracking-wider uppercase flex items-center gap-2">
+              <button
+                onClick={() => setStudyLang((l) => (l === 'en' ? 'zh' : 'en'))}
+                className="soft-pill px-4 py-1.5 rounded-full text-[11px] font-bold tracking-wider uppercase flex items-center gap-2 cursor-pointer"
+                title="Bấm để đổi ngôn ngữ học Anh / Trung"
+              >
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--accent-rose)' }} />
-                <span>🇺🇸 EN → 🇻🇳 VI</span>
-              </div>
+                <span>{studyLang === 'zh' ? '🇨🇳 ZH → 🇻🇳 VI' : '🇺🇸 EN → 🇻🇳 VI'}</span>
+              </button>
               {stats?.linesDictated + stats?.linesShadowed > 0 && (
                 <span className="hidden sm:inline-flex soft-pill px-3.5 py-1.5 rounded-full text-[11px] font-mono-num">
                   {stats.linesDictated} chép • {stats.linesShadowed} nói
@@ -344,6 +356,8 @@ export default function App() {
             {(activeTab === 'home' || activeTab === 'library') && (
               <HomeView
                 mode={activeTab}
+                studyLang={studyLang}
+                onChangeStudyLang={setStudyLang}
                 videos={videos}
                 featured={featured}
                 stats={stats}
