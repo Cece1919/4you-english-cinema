@@ -72,6 +72,7 @@ export default function TheaterView({
   const autoPauseRef = useRef(autoPause);
   const subtitlesRef = useRef(subtitles);
   const lineRefs = useRef({});
+  const transcriptContainerRef = useRef(null);
   const pausedForLineRef = useRef(-1);
 
   useEffect(() => {
@@ -194,8 +195,12 @@ export default function TheaterView({
   }, [video?.videoId]);
 
   useEffect(() => {
+    const container = transcriptContainerRef.current;
     const el = lineRefs.current[activeIndex];
-    if (el && !transcriptQuery) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (container && el && !transcriptQuery) {
+      const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }
   }, [activeIndex, transcriptQuery]);
 
   const jumpToLine = useCallback(
@@ -467,7 +472,7 @@ export default function TheaterView({
 
           {/* Bilingual Cinema Subtitle Stage */}
           {practiceMode === 'cinema' && currentLine && (
-            <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-6 rounded-[28px] text-center space-y-2.5 shadow-md">
+            <div style={{ backgroundColor: 'var(--bg-pill)' }} className="p-6 rounded-[28px] text-center space-y-2.5 shadow-md min-h-[190px] flex flex-col justify-center">
               <div className="text-[11px] font-editorial-mono opacity-55">
                 {isZh
                   ? 'Bấm vào bất kỳ chữ Hán nào để xem Pinyin, tra nghĩa & lưu Flashcard'
@@ -562,7 +567,7 @@ export default function TheaterView({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+          <div ref={transcriptContainerRef} className="relative flex-1 overflow-y-auto space-y-2 pr-1">
             {filteredSubs.map((line) => {
               const idx = line.id;
               const isActive = idx === activeIndex;
