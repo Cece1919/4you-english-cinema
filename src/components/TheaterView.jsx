@@ -76,6 +76,7 @@ export default function TheaterView({
   const lineRefs = useRef({});
   const transcriptContainerRef = useRef(null);
   const pausedForLineRef = useRef(-1);
+  const inFlightTranslateIdsRef = useRef(new Set());
 
   useEffect(() => {
     setPracticeMode(initialMode);
@@ -85,6 +86,7 @@ export default function TheaterView({
   useEffect(() => {
     setSubtitles(video?.subtitles || []);
     setActiveIndex(video?.progress?.lastLineIndex || 0);
+    inFlightTranslateIdsRef.current.clear();
   }, [video?.videoId]);
 
   useEffect(() => { activeIndexRef.current = activeIndex; }, [activeIndex]);
@@ -93,25 +95,29 @@ export default function TheaterView({
   useEffect(() => { syncOffsetRef.current = syncOffset; }, [syncOffset]);
   useEffect(() => { subtitlesRef.current = subtitles; }, [subtitles]);
 
-  // Lazy translate nearby lines
+  // Lazy translate nearby lines (using in-flight Set so advancing lines never deadlocks translation!)
   useEffect(() => {
     if (!video?.videoId || subtitles.length === 0) return;
-    const windowStart = Math.max(0, activeIndex - 2);
-    const windowEnd = Math.min(subtitles.length, activeIndex + 12);
+    const windowStart = Math.max(0, activeIndex - 1);
+    const windowEnd = Math.min(subtitles.length, activeIndex + 15);
     const missingLines = [];
     for (let i = windowStart; i < windowEnd; i++) {
-      if (!subtitles[i].vi) missingLines.push({ id: subtitles[i].id, en: subtitles[i].en });
+      const line = subtitles[i];
+      if (!line.vi && !inFlightTranslateIdsRef.current.has(line.id)) {
+        missingLines.push({ id: line.id, en: line.en });
+      }
     }
-    if (missingLines.length === 0 || translating) return;
+    if (missingLines.length === 0) return;
 
-    let cancelled = false;
+    missingLines.forEach((l) => inFlightTranslateIdsRef.current.add(l.id));
     setTranslating(true);
+
     apiRequest('/api/translate-lines', {
       method: 'POST',
       body: JSON.stringify({ videoId: video.videoId, lang: videoLang, lines: missingLines }),
     })
       .then((res) => {
-        if (cancelled || !res.translations) return;
+        if (!res.translations) return;
         setSubtitles((prev) => {
           const next = prev.map((l) =>
             res.translations[l.id] ? { ...l, vi: res.translations[l.id] } : l
@@ -122,10 +128,10 @@ export default function TheaterView({
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setTranslating(false);
+        missingLines.forEach((l) => inFlightTranslateIdsRef.current.delete(l.id));
+        if (inFlightTranslateIdsRef.current.size === 0) setTranslating(false);
       });
-    return () => { cancelled = true; };
-  }, [activeIndex, video?.videoId]);
+  }, [activeIndex, video?.videoId, subtitles.length]);
 
   // Initialize YouTube IFrame Player
   useEffect(() => {
@@ -174,19 +180,28 @@ export default function TheaterView({
             ? nextLine.start
             : curLine?.end;
 
-        if (loopLineRef.current && curLine && now >= effectiveEnd - 0.06) {
-          p.seekTo(curLine.start, true);
+        // 1. Loop current line
+        if (loopLineRef.current && curLine) {
+          if (now >= effectiveEnd - 0.05) {
+            p.seekTo(curLine.start, true);
+          }
           return;
         }
-        if (autoPauseRef.current && curLine && now >= effectiveEnd - 0.06) {
-          if (pausedForLineRef.current !== curIdx) {
+
+        // 2. Auto-pause at the end of the current line (don't let syncOffset skip ahead before pausing!)
+        if (autoPauseRef.current && curLine) {
+          if (now >= effectiveEnd - 0.05 && pausedForLineRef.current !== curIdx) {
             pausedForLineRef.current = curIdx;
             p.pauseVideo();
             return;
           }
+          // Stay locked on current line until it finishes and pauses, unless user manually scrubbed far away
+          if (pausedForLineRef.current !== curIdx && now >= curLine.start - 0.5 && now < effectiveEnd) {
+            return;
+          }
         }
 
-        // Pick the LATEST subtitle whose start <= now + syncOffset (fixes lag on overlapping captions!)
+        // 3. Normal sync: pick the LATEST subtitle whose start <= now + syncOffset
         const adjustedNow = now + syncOffsetRef.current;
         let foundIdx = -1;
         for (let i = subs.length - 1; i >= 0; i--) {
@@ -245,12 +260,21 @@ export default function TheaterView({
   const togglePlay = useCallback(() => {
     const p = playerRef.current;
     if (!p || typeof p.getPlayerState !== 'function') return;
-    if (isPlaying) p.pauseVideo();
-    else {
+    if (isPlaying) {
+      p.pauseVideo();
+    } else {
+      // If we just auto-paused at the end of a line, pressing Play advances cleanly to the next sentence!
+      if (autoPauseRef.current && pausedForLineRef.current === activeIndexRef.current) {
+        const nextIdx = Math.min(subtitlesRef.current.length - 1, activeIndexRef.current + 1);
+        if (nextIdx !== activeIndexRef.current) {
+          jumpToLine(nextIdx, true);
+          return;
+        }
+      }
       pausedForLineRef.current = -1;
       p.playVideo();
     }
-  }, [isPlaying]);
+  }, [isPlaying, jumpToLine]);
 
   const changeRate = (rate) => {
     setPlaybackRate(rate);

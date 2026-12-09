@@ -247,6 +247,29 @@ async function translateText(text, store, sourceLang = 'en', targetLang = 'vi') 
   if (store.translateCache[cacheKey]) return store.translateCache[cacheKey];
   if (src === 'en' && targetLang === 'vi' && store.translateCache[key]) return store.translateCache[key];
 
+  // Primary: Google Translate GTX endpoint with browser User-Agent (fast, accurate, no strict 5k/day limit)
+  try {
+    const gtxUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(src)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(key.slice(0, 800))}`;
+    const res = await fetch(gtxUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.[0])) {
+        const translated = cleanText(data[0].map((part) => part?.[0] || '').join(''));
+        if (translated) {
+          store.translateCache[cacheKey] = translated;
+          return translated;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('GTX translate fallback:', err.message);
+  }
+
+  // Fallback: MyMemory
   try {
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(key.slice(0, 480))}&langpair=${src}|${targetLang}`;
     const res = await fetch(url);
@@ -260,7 +283,7 @@ async function translateText(text, store, sourceLang = 'en', targetLang = 'vi') 
       }
     }
   } catch (err) {
-    console.warn('Translate error:', err.message);
+    console.warn('MyMemory translate error:', err.message);
   }
   return '';
 }
