@@ -55,6 +55,7 @@ export default function TheaterView({
   const [activeIndex, setActiveIndex] = useState(video?.progress?.lastLineIndex || 0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [syncOffset, setSyncOffset] = useState(0.35); // seconds ahead so subtitles never lag
   const [showEn, setShowEn] = useState(true);
   const [showPinyin, setShowPinyin] = useState(true);
   const [showVi, setShowVi] = useState(true);
@@ -70,6 +71,7 @@ export default function TheaterView({
   const activeIndexRef = useRef(activeIndex);
   const loopLineRef = useRef(loopLine);
   const autoPauseRef = useRef(autoPause);
+  const syncOffsetRef = useRef(syncOffset);
   const subtitlesRef = useRef(subtitles);
   const lineRefs = useRef({});
   const transcriptContainerRef = useRef(null);
@@ -88,6 +90,7 @@ export default function TheaterView({
   useEffect(() => { activeIndexRef.current = activeIndex; }, [activeIndex]);
   useEffect(() => { loopLineRef.current = loopLine; }, [loopLine]);
   useEffect(() => { autoPauseRef.current = autoPause; }, [autoPause]);
+  useEffect(() => { syncOffsetRef.current = syncOffset; }, [syncOffset]);
   useEffect(() => { subtitlesRef.current = subtitles; }, [subtitles]);
 
   // Lazy translate nearby lines
@@ -164,24 +167,39 @@ export default function TheaterView({
 
         const curIdx = activeIndexRef.current;
         const curLine = subs[curIdx];
+        const nextLine = subs[curIdx + 1];
+        // Effective end of current line respects next line's start (prevents lag on overlapping YouTube captions)
+        const effectiveEnd =
+          nextLine && nextLine.start > curLine.start && nextLine.start < curLine.end
+            ? nextLine.start
+            : curLine?.end;
 
-        if (loopLineRef.current && curLine && now >= curLine.end - 0.08) {
+        if (loopLineRef.current && curLine && now >= effectiveEnd - 0.06) {
           p.seekTo(curLine.start, true);
           return;
         }
-        if (autoPauseRef.current && curLine && now >= curLine.end - 0.08) {
+        if (autoPauseRef.current && curLine && now >= effectiveEnd - 0.06) {
           if (pausedForLineRef.current !== curIdx) {
             pausedForLineRef.current = curIdx;
             p.pauseVideo();
             return;
           }
         }
-        const foundIdx = subs.findIndex((s) => now >= s.start - 0.15 && now < s.end);
+
+        // Pick the LATEST subtitle whose start <= now + syncOffset (fixes lag on overlapping captions!)
+        const adjustedNow = now + syncOffsetRef.current;
+        let foundIdx = -1;
+        for (let i = subs.length - 1; i >= 0; i--) {
+          if (adjustedNow >= subs[i].start) {
+            foundIdx = i;
+            break;
+          }
+        }
         if (foundIdx !== -1 && foundIdx !== curIdx) {
           pausedForLineRef.current = -1;
           setActiveIndex(foundIdx);
         }
-      }, 150);
+      }, 60);
     });
 
     return () => {
@@ -436,6 +454,32 @@ export default function TheaterView({
                   <option key={r} value={r}>{r}x</option>
                 ))}
               </select>
+
+              {/* Subtitle sync fine-tuning (- / +) */}
+              <div
+                className="soft-pill inline-flex items-center rounded-full px-1.5 py-0.5 gap-1 font-mono-num text-[11px]"
+                title="Chỉnh độ sớm/trễ của phụ đề so với tiếng nói"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSyncOffset((v) => Number((v - 0.25).toFixed(2)))}
+                  className="px-1.5 py-0.5 rounded-full hover:bg-black/10 font-bold cursor-pointer"
+                  title="Chữ chạy chậm lại 0.25s"
+                >
+                  −
+                </button>
+                <span className="opacity-85 min-w-[44px] text-center">
+                  {syncOffset >= 0 ? `+${syncOffset.toFixed(2)}s` : `${syncOffset.toFixed(2)}s`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSyncOffset((v) => Number((v + 0.25).toFixed(2)))}
+                  className="px-1.5 py-0.5 rounded-full hover:bg-black/10 font-bold cursor-pointer"
+                  title="Chữ chạy sớm hơn 0.25s"
+                >
+                  +
+                </button>
+              </div>
 
               <button
                 onClick={() => setShowEn((v) => !v)}
